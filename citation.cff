@@ -1,24 +1,56 @@
 cff-version: 1.2.0
-message: "If you use this software, please cite it."
+message: "If you use this software, please cite it using the metadata below."
 title: "tvgc: Time-Varying Granger Causality Test in R"
+type: software
 authors:
-  - family-names: Anguiano Pita
-    given-names: Javier Emmanuel
-    orcid: https://orcid.org/0000-0002-3902-534X
-version: 1.0.0
-date-released: 2025-06-02
-doi: 10.5281/zenodo.20517154
-url: https://doi.org/10.5281/zenodo.20517154
+  - family-names: "Anguiano Pita"
+    given-names: "Javier Emmanuel"
+    orcid: "https://orcid.org/0000-0002-3902-534X"
+    affiliation: "SECIHTI - Universidad de Guadalajara (CUCEA / DEEC)"
+version: 1.1.0
+date-released: 2026-12-16
+doi: 10.5281/zenodo.20517146
+url: "https://doi.org/10.5281/zenodo.20517146"
+repository-code: "https://github.com/emmanuel-anguianopita/Time-Varying-Granger-Causality_R"
+keywords:
+  - Granger causality
+  - time-varying causality
+  - Toda-Yamamoto
+  - bootstrap
+  - econometrics
+  - R
 references:
   - type: article
     authors:
-      - family-names: Shi
-        given-names: Shuping
-      - family-names: Hurn
-        given-names: Stan
-      - family-names: Phillips
-        given-names: Peter C. B.
-    title: "Causal change detection in possibly integrated systems"
-    journal: Journal of Financial Econometrics
+      - family-names: "Shi"
+        given-names: "Shuping"
+      - family-names: "Hurn"
+        given-names: "Stan"
+      - family-names: "Phillips"
+        given-names: "Peter C. B."
+    title: "Causal change detection in possibly integrated systems: revisiting the money-income relationship"
+    journal: "Journal of Financial Econometrics"
     year: 2020
+    volume: 18
+    issue: 1
+    start: 158
+    end: 180
     doi: 10.1093/jjfinec/nbz004
+  - type: article
+    authors:
+      - family-names: "Baum"
+        given-names: "Christopher F."
+      - family-names: "Hurn"
+        given-names: "Stan"
+      - family-names: "Lindsay"
+        given-names: "Kenneth"
+      - family-names: "Otero"
+        given-names: "Jesús"
+    title: "Testing for time-varying Granger causality"
+    journal: "The Stata Journal"
+    year: 2022
+    volume: 22
+    issue: 2
+    start: 355
+    end: 378
+    doi: 10.1177/1536867X221106403

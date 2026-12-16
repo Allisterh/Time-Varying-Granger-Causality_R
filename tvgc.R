@@ -1,96 +1,85 @@
 # =============================================================================
-# tvgc.R — Time-Varying Granger Causality Test
+# tvgc.R - Time-Varying Granger Causality Test
 # =============================================================================
 #
-# Implementation of the time-varying Granger causality (TVGC) test proposed by:
+# R implementation of the time-varying Granger causality test of:
 #
-#   Otero, J. & Smith, J. (2021). "Testing for Granger non-causality in
-#   heterogeneous panels." Journal of Applied Econometrics, 36(7), 858–876.
-#   https://doi.org/10.1002/jae.2831
+#   Shi, S., Hurn, S. & Phillips, P. C. B. (2020). Causal change detection in
+#   possibly integrated systems: revisiting the money-income relationship.
+#   Journal of Financial Econometrics, 18(1), 158-180.
+#   https://doi.org/10.1093/jjfinec/nbz004
 #
-# The original test is based on the framework of:
+# The function follows the structure of the Stata command tvgc described in:
 #
-#   Toda, H. Y. & Yamamoto, T. (1995). "Statistical inference in vector
-#   autoregressions with possibly integrated processes." Journal of
-#   Econometrics, 66(1–2), 225–250.
+#   Baum, C. F., Hurn, S., Lindsay, K. & Otero, J. (2022). Testing for
+#   time-varying Granger causality. The Stata Journal, 22(2), 355-378.
+#   https://doi.org/10.1177/1536867X221106403
+#
+# The test is built on the lag-augmented VAR of:
+#
+#   Toda, H. Y. & Yamamoto, T. (1995). Statistical inference in vector
+#   autoregressions with possibly integrated processes. Journal of
+#   Econometrics, 66(1-2), 225-250.
 #   https://doi.org/10.1016/0304-4076(94)01616-8
 #
-#   Dolado, J. J. & Lütkepohl, H. (1996). "Making Wald tests work for
-#   cointegrated VAR systems." Econometric Reviews, 15(4), 369–386.
+#   Dolado, J. J. & Lutkepohl, H. (1996). Making Wald tests work for
+#   cointegrated VAR systems. Econometric Reviews, 15(4), 369-386.
 #   https://doi.org/10.1080/07474939608800362
 #
-# The three window schemes (forward-expanding, rolling, recursive-expanding)
-# follow the exposition in:
-#
-#   Rossi, B. (2005). "Optimal tests for nested model selection with
-#   underlying parameter instability." Econometric Theory, 21(5), 962–990.
-#
-# Bootstrap critical values use the size-control approach described in the
-# Otero & Smith (2021) supplementary Stata code, adapted here to R.
-#
 # -----------------------------------------------------------------------------
-# Adaptation notes
+# Implementation notes
 # -----------------------------------------------------------------------------
 #
-# This R implementation adapts the original Otero & Smith (2021) Stata code
-# with the following changes:
+#   1. The three window schemes are extracted from a single Nt x Nt matrix of
+#      Wald statistics per tested variable:
+#      - Row 1        -> Forward Expanding (FE): fixed start, growing end.
+#      - Diagonal     -> Rolling (RO): fixed-width window of size `window`.
+#      - Column max   -> Recursive Evolving (RE): for each end point, the
+#                        maximum over all admissible start points.
 #
-#   1. Three window schemes are computed simultaneously over a single Nt x Nt
-#      Wald-statistic matrix per RHS variable, rather than three separate loops.
-#      - Row 1        → Forward-Expanding (FE): fixed start t=1, growing end.
-#      - Diagonal     → Rolling (RO): fixed-width window of size `window`.
-#      - Col max(1:c) → Recursive-Expanding (RE): max over all valid starts
-#                       up to column c, consistent with Rossi (2005).
-#
-#   2. Lag-augmentation follows Toda & Yamamoto (1995) / Dolado & Lütkepohl
-#      (1996): the VAR is estimated with p + d lags but only the first p are
-#      restricted under H0, where d = integration order of the system.
+#   2. Lag augmentation: the VAR has p + d lags and only the first p are
+#      restricted under H0 (Toda & Yamamoto 1995).
 #
 #   3. Bootstrap residuals are resampled jointly across equations (row-wise)
-#      to preserve contemporaneous cross-equation correlation, which the
-#      original Stata code does not enforce explicitly.
+#      to preserve contemporaneous cross-equation correlation.
 #
-#   4. Parallelism is implemented via parallel::mclapply over the outer
-#      dimension of each stage (rows in Stage 1, variables in Stage 2).
-#      Windows falls back to sequential automatically.
+#   4. Every bootstrap replication of every tested variable has its own seed,
+#      derived from `seed`, so critical values do not depend on `cores`. The
+#      caller's random number generator state is restored on exit.
 #
-#   5. Heteroskedasticity-consistent (HC) standard errors are optionally
-#      available via the `robust` argument (sandwich-type variance estimator).
+#   5. Parallelism uses parallel::mclapply (not available on Windows).
+#
+#   6. Optional heteroskedasticity-consistent (HC0-HC3) Wald statistics.
+#
+#   7. The result is an object of class "tvgc" with print and summary methods.
 #
 # -----------------------------------------------------------------------------
 # Dependencies
 # -----------------------------------------------------------------------------
 #
-#   Required : none beyond base R
+#   Required : base R (stats, utils)
 #   Suggested: ggplot2 (for tvgc_plot), parallel (for cores > 1)
 #
 # -----------------------------------------------------------------------------
 # Usage
 # -----------------------------------------------------------------------------
 #
-#   # Basic usage (sequential):
 #   res <- tvgc(data_mat, p = 2, d = 1, boot = 499, seed = 42)
+#   res
+#   summary(res)
 #   tvgc_plot(res, dates = dates_vec, pct = 95)
 #
-#   # Parallel (Mac / Linux):
-#   res <- tvgc(data_mat, p = 2, d = 1, boot = 499, seed = 42,
-#               cores = parallel::detectCores() - 1L)
-#
 #   # data_mat must be a numeric matrix or data.frame with NO date column.
-#   # Column 1 = dependent variable (Y); columns 2:K = RHS variables (X).
+#   # Column 1 = dependent variable (Y); columns 2:K = tested variables (X).
 #   # Pass the date vector separately to tvgc_plot() via the `dates` argument.
 #
 # -----------------------------------------------------------------------------
 # Author
 # -----------------------------------------------------------------------------
 #
-#   Adapted by J. E. Anguiano Pita
-#   SECIHTI – Universidad de Guadalajara (CUCEA / DEEC)
-#   Based on Otero & Smith (2021) and their accompanying Stata implementation.
+#   J. E. Anguiano Pita
+#   SECIHTI - Universidad de Guadalajara (CUCEA / DEEC)
 #
-# =============================================================================
-
-
 # =============================================================================
 #' Time-Varying Granger Causality Test
 #'
@@ -115,8 +104,8 @@
 #' Dolado & Lütkepohl 1996) ensures validity under unknown integration order.
 #'
 #' Bootstrap critical values are computed under H0 using residual resampling
-#' on a sub-sample of size \code{sizecontrol * 6}, following the size-control
-#' approach in the Otero & Smith (2021) supplementary Stata code. Residuals
+#' on a bootstrap sub-sample whose size is controlled by \code{sizecontrol}
+#' (window width \code{sizecontrol * 6}). Residuals
 #' are resampled jointly across equations to preserve contemporaneous
 #' cross-equation correlation.
 #'
@@ -125,7 +114,8 @@
 #'   variable (Y); columns 2 through K are the RHS variables whose
 #'   Granger-causal role is tested. \strong{Do not include a date column}:
 #'   dates are irrelevant for lag computation (which is position-based) and
-#'   will cause type errors. Pass dates separately to \code{tvgc_plot()}.
+#'   are rejected with an error. Pass dates separately to \code{tvgc_plot()}.
+#'   Missing or non-finite values are not allowed.
 #' @param p
 #'   Lag order of the VAR (integer, default \code{2}). Only the first \code{p}
 #'   lags are restricted under H0; the extra \code{d} augmentation lags are
@@ -138,31 +128,32 @@
 #'   Initial (minimum) window width in observations (integer). Defaults to
 #'   \code{floor(0.2 * nrow(data))}. Must satisfy
 #'   \code{p + d + 1 + window + sizecontrol - 1 <= nrow(data)}.
+#'   The window must also exceed the number of regressors per equation,
+#'   \code{ncol(data) * (p + d) + 1 + trend}.
 #' @param boot
 #'   Number of bootstrap replications for critical values (integer,
-#'   default \code{199}). At least \code{20} replications are enforced.
+#'   default \code{199}). Values below 20 are raised to 20 with a warning.
 #'   Use \code{boot >= 499} for publication.
 #' @param seed
-#'   Integer random seed passed to \code{set.seed()} before the bootstrap
-#'   (default \code{123}, matching the Otero & Smith (2021) Stata implementation).
-#'   Setting a seed ensures that bootstrap critical
-#'   values are exactly reproducible across runs.
+#'   Integer random seed (default \code{123}), or \code{NULL} to draw the
+#'   seeds from the current state of the random number generator. A separate
+#'   seed is derived for every bootstrap replication of every tested variable,
+#'   so the critical values are exactly reproducible and do not depend on
+#'   \code{cores}. The caller's random number generator state is restored on
+#'   exit.
 #'
-#'   \strong{Note on replication of Shi, Hurn & Phillips (2020):} the original
-#'   paper was implemented in Matlab and does not report a random seed.
-#'   Because Matlab and R use different random number generators, bootstrap
-#'   critical values from this function will differ numerically from those in
-#'   the paper even with identical data and settings. This is expected and does
-#'   not indicate an error: the Wald statistics (which are deterministic) should
-#'   match, and conclusions are stable across seeds when \code{boot >= 499}.
-#'   To verify robustness, run the function with several different seeds and
-#'   confirm that the rejection episodes remain consistent.
+#'   Matlab and R use different random number generators, so bootstrap
+#'   critical values will differ numerically from those of Shi, Hurn &
+#'   Phillips (2020). The Wald statistics, which are deterministic, can be
+#'   compared directly. Conclusions should be stable across seeds when
+#'   \code{boot >= 499}.
 #' @param sizecontrol
 #'   Size-control parameter (integer, default \code{12}). Controls the
 #'   sub-sample length used in the bootstrap: bootstrap window width is
 #'   \code{sizecontrol * 6}; the sub-sample covers
 #'   \code{sizecontrol + sizecontrol * 6 - 1} observations. Larger values
 #'   increase bootstrap accuracy at the cost of computation time.
+#'   Must satisfy \code{7 * sizecontrol <= nrow(data) - 2 * (p + d) + 1}.
 #' @param trend
 #'   Logical. If \code{TRUE}, a linear time trend is included in the VAR
 #'   (default \code{FALSE}).
@@ -189,9 +180,13 @@
 #'   ignored and the function runs sequentially with a message. On Mac/Linux,
 #'   set to \code{parallel::detectCores() - 1L} for maximum parallelism.
 #'   Progress bars are suppressed in parallel mode.
+#'   Results do not depend on the number of workers.
+#' @param verbose
+#'   Logical. If \code{TRUE} (default), progress messages and progress bars
+#'   are shown.
 #'
 #' @return
-#' Invisibly, a named list with the following elements:
+#' An object of class \code{"tvgc"}, a named list with the following elements:
 #' \describe{
 #'   \item{\code{stats}}{(K-1) x 3 numeric matrix of test statistics.
 #'     Rows = RHS variables; columns = \code{Max_Wald_FE}, \code{Max_Wald_RO},
@@ -200,22 +195,28 @@
 #'     bootstrap critical values at the 90th, 95th, and 99th percentiles,
 #'     with the same layout as \code{stats}.}
 #'   \item{\code{mats}}{Named list of (K-1) elements, one per RHS variable
-#'     (e.g. \code{res$mats$MXN}). Each element is itself a named list with
-#'     three numeric vectors of length \code{Nt = nrow(data) - window + 1}:
+#'     (e.g. \code{res$mats$X}). Each element is itself a named list with
+#'     three numeric vectors of length \code{Nt = nrow(data) - window - p - d + 1}:
 #'     \code{FE} (forward-expanding), \code{RO} (rolling), and
 #'     \code{RE} (recursive-expanding). Each value is the Wald statistic
 #'     at the corresponding end-of-window position.}
 #'   \item{\code{p}, \code{d}, \code{window}, \code{boot},
-#'     \code{sizecontrol}}{Parameters used in the run.}
+#'     \code{sizecontrol}, \code{lag_start}, \code{trend}, \code{robust},
+#'     \code{hc_type}}{Parameters used in the run.}
 #' }
 #' The \code{stats} matrix also carries an attribute \code{"depname"} with the
 #' name of the dependent variable (column 1 of \code{data}), used by
 #' \code{tvgc_plot()}.
 #'
 #' @references
-#' Otero, J. & Smith, J. (2021). Testing for Granger non-causality in
-#' heterogeneous panels. \emph{Journal of Applied Econometrics}, 36(7),
-#' 858–876. \doi{10.1002/jae.2831}
+#' Shi, S., Hurn, S. & Phillips, P. C. B. (2020). Causal change detection in
+#' possibly integrated systems: revisiting the money-income relationship.
+#' \emph{Journal of Financial Econometrics}, 18(1), 158-180.
+#' \doi{10.1093/jjfinec/nbz004}
+#'
+#' Baum, C. F., Hurn, S., Lindsay, K. & Otero, J. (2022). Testing for
+#' time-varying Granger causality. \emph{The Stata Journal}, 22(2), 355-378.
+#' \doi{10.1177/1536867X221106403}
 #'
 #' Toda, H. Y. & Yamamoto, T. (1995). Statistical inference in vector
 #' autoregressions with possibly integrated processes.
@@ -227,55 +228,117 @@
 #' \doi{10.1080/07474939608800362}
 #'
 #' @examples
-#' \dontrun{
-#' # Simulate a bivariate I(1) system
+#' # Bivariate I(1) system; small settings so that the example runs quickly
 #' set.seed(1)
-#' n  <- 300
-#' e  <- matrix(rnorm(n * 2), n, 2)
-#' y  <- apply(e, 2, cumsum)
+#' n <- 120
+#' y <- apply(matrix(rnorm(n * 2), n, 2), 2, cumsum)
 #' colnames(y) <- c("Y", "X")
+#' res <- tvgc(y, p = 1, d = 1, window = 40, sizecontrol = 4, boot = 20,
+#'             seed = 42, verbose = FALSE)
+#' res
+#' summary(res)
 #'
-#' # Run TVGC (H0: X does not Granger-cause Y)
-#' res <- tvgc(y, p = 2, d = 1, boot = 199, seed = 42)
-#'
-#' # Plot results
+#' \donttest{
 #' tvgc_plot(res, pct = 95)
+#' }
 #'
-#' # With dates on x-axis
-#' dates <- seq(as.Date("2000-01-01"), by = "month", length.out = n)
-#' tvgc_plot(res, dates = dates, pct = 95)
-#'
-#' # Parallel (Mac / Linux)
+#' \dontrun{
+#' # Publication settings, dates on the x axis, parallel execution (Mac / Linux)
 #' res <- tvgc(y, p = 2, d = 1, boot = 499, seed = 42,
 #'             cores = parallel::detectCores() - 1L)
+#' dates <- seq(as.Date("2000-01-01"), by = "month", length.out = n)
+#' tvgc_plot(res, dates = dates, pct = 95)
 #' }
 #'
 #' @seealso \code{\link{tvgc_plot}}
 #' @export
 # =============================================================================
 tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
-                 sizecontrol = 12, trend = FALSE, robust = FALSE, hc_type = "HC3", cores = 1L) {
+                 sizecontrol = 12, trend = FALSE, robust = FALSE, hc_type = "HC3",
+                 cores = 1L, verbose = TRUE) {
   
-  data    <- as.matrix(data)
-  storage.mode(data) <- "double"   # ensure numeric; prevents crossprod() type errors
-  Tobs    <- nrow(data)
-  K       <- ncol(data)
-  nms     <- if (!is.null(colnames(data))) colnames(data) else paste0("V", seq_len(K))
+  # ---------- input validation ----------------------------------------------
+  .is_count <- function(x, min = 1L)
+    is.numeric(x) && length(x) == 1L && is.finite(x) && x == round(x) && x >= min
+  .is_flag <- function(x) is.logical(x) && length(x) == 1L && !is.na(x)
   
-  wwid      <- if (is.null(window) || window <= 0) floor(0.2 * Tobs) else as.integer(window)
+  if (is.data.frame(data) && !all(vapply(data, is.numeric, logical(1L))))
+    stop("'data' contains non-numeric columns (for example a date column). ",
+         "Remove them and pass the dates to tvgc_plot() instead.", call. = FALSE)
+  data <- as.matrix(data)
+  if (!is.numeric(data))
+    stop("'data' must be a numeric matrix or data.frame without a date column.",
+         call. = FALSE)
+  storage.mode(data) <- "double"
+  Tobs <- nrow(data)
+  K    <- ncol(data)
+  if (K < 2L)
+    stop("'data' needs at least two columns: the dependent variable and one ",
+         "variable to test.", call. = FALSE)
+  if (any(!is.finite(data)))
+    stop("'data' contains missing or non-finite values.", call. = FALSE)
+  nms <- if (!is.null(colnames(data))) colnames(data) else paste0("V", seq_len(K))
+  
+  if (!.is_count(p, 1L))           stop("'p' must be a positive integer.", call. = FALSE)
+  if (!.is_count(d, 0L))           stop("'d' must be a non-negative integer.", call. = FALSE)
+  if (!.is_count(sizecontrol, 1L)) stop("'sizecontrol' must be a positive integer.", call. = FALSE)
+  if (!.is_count(cores, 1L))       stop("'cores' must be a positive integer.", call. = FALSE)
+  if (!is.numeric(boot) || length(boot) != 1L || !is.finite(boot))
+    stop("'boot' must be a single number.", call. = FALSE)
+  if (!.is_flag(trend))   stop("'trend' must be TRUE or FALSE.", call. = FALSE)
+  if (!.is_flag(robust))  stop("'robust' must be TRUE or FALSE.", call. = FALSE)
+  if (!.is_flag(verbose)) stop("'verbose' must be TRUE or FALSE.", call. = FALSE)
+  if (!is.null(seed) && !(is.numeric(seed) && length(seed) == 1L && is.finite(seed)))
+    stop("'seed' must be NULL or a single number.", call. = FALSE)
+  if (!is.null(window) && !(is.numeric(window) && length(window) == 1L && is.finite(window)))
+    stop("'window' must be NULL or a single number.", call. = FALSE)
+  if (!is.character(hc_type) || length(hc_type) != 1L)
+    stop("'hc_type' must be one of \"HC0\", \"HC1\", \"HC2\", \"HC3\".", call. = FALSE)
+  hc_type <- match.arg(toupper(hc_type), c("HC0", "HC1", "HC2", "HC3"))
+  p <- as.integer(p); d <- as.integer(d)
+  
+  wwid <- if (is.null(window) || window <= 0) as.integer(floor(0.2 * Tobs)) else as.integer(window)
+  if (boot < 20)
+    warning("'boot' was raised to 20, the minimum number of replications.", call. = FALSE)
   bootrepl  <- max(20L, as.integer(boot))
   sc        <- as.integer(sizecontrol)
   lag_start <- p + d + 1L   # first row with a complete lag block
+  n_par     <- K * (p + d) + 1L + as.integer(trend)   # regressors per equation
   
   if (lag_start + wwid + sc - 1L > Tobs)
-    stop("initial window + sizecontrol exceeds available observations")
-  # Seed is always set for reproducibility (default = 42).
-  # The original Shi, Hurn & Phillips (2020) paper did not report a seed
-  # and was coded in Matlab, so critical values will differ numerically
-  # from those in the paper regardless of seed choice.
-  if (!is.null(seed)) set.seed(seed)
+    stop("initial window + sizecontrol exceeds available observations", call. = FALSE)
+  if (wwid <= n_par)
+    stop(sprintf("'window' (%d) must exceed the number of regressors per equation (%d).",
+                 wwid, n_par), call. = FALSE)
+  max_sc <- (Tobs - 2L * (p + d) + 1L) %/% 7L
+  if (sc > max_sc)
+    stop(sprintf(paste("'sizecontrol' (%d) is too large for %d observations:",
+                       "the bootstrap needs 7 * sizecontrol <= nrow(data) - 2 * (p + d) + 1,",
+                       "so the maximum is %d."), sc, Tobs, max_sc), call. = FALSE)
+  min_sc <- ceiling((n_par + lag_start) / 6)
+  if (sc < min_sc)
+    stop(sprintf(paste("'sizecontrol' (%d) is too small: bootstrap windows would not",
+                       "have more observations than regressors. Use sizecontrol >= %d."),
+                 sc, min_sc), call. = FALSE)
   
-  hc_type <- match.arg(toupper(hc_type), c("HC0", "HC1", "HC2", "HC3"))
+  # ---------- random number generation --------------------------------------
+  # One seed per (variable, replication): critical values do not depend on the
+  # number of workers. The caller's generator state is restored on exit.
+  .rng_state <- function()
+    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+      get(".Random.seed", envir = globalenv()) else NULL
+  .rng_restore <- function(s) {
+    if (is.null(s)) {
+      if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+        rm(".Random.seed", envir = globalenv())
+    } else assign(".Random.seed", s, envir = globalenv())
+  }
+  rng_keep <- .rng_state()
+  if (!is.null(seed)) set.seed(seed)
+  boot_seeds <- matrix(sample.int(.Machine$integer.max, bootrepl * (K - 1L)),
+                       bootrepl, K - 1L)
+  if (is.null(seed)) rng_keep <- .rng_state()
+  on.exit(.rng_restore(rng_keep), add = TRUE)
   
   # ---------- parallel setup ------------------------------------------------
   # parallel::mclapply uses process forking and is unavailable on Windows.
@@ -336,7 +399,7 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
   # Returns a length-K vector; W[1] is unused, W[j] is the statistic for
   # H0: variable j does not Granger-cause variable 1.
   .wstat <- function(Y, Xf, use_robust = FALSE, hc = "HC3") {
-    ok  <- complete.cases(Y, Xf)
+    ok  <- stats::complete.cases(Y, Xf)
     Y   <- Y[ok, , drop = FALSE]
     Xf  <- Xf[ok, , drop = FALSE]
     n   <- sum(ok)
@@ -383,6 +446,11 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
   Xl <- .lags(data, seq_len(p))                              # lags 1..p
   Zl <- if (d > 0L) .lags(data, (p + 1L):(p + d)) else NULL # lags (p+1)..(p+d)
   
+  X_chk <- .buildX(Xl, Zl, lag_start:Tobs)
+  if (qr(X_chk)$rank < ncol(X_chk))
+    stop("the regressor matrix is rank deficient: check for constant or ",
+         "perfectly collinear series.", call. = FALSE)
+  
   # ---------- Stage 1: Wald statistics over all windows --------------------
   #
   # mats[[i]] is an Nt x Nt matrix where entry [t, col] holds the Wald
@@ -413,8 +481,8 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
   mats <- lapply(seq_len(K - 1L), function(i) matrix(NA_real_, Nt_row, Nt_col))
   names(mats) <- nms[-1L]
   
-  cat("\nStage 1/2 — Computing Wald statistics\n")
-  if (n_cores == 1L)
+  if (verbose) message("Stage 1/2: computing Wald statistics")
+  if (n_cores == 1L && verbose)
     pb_test <- utils::txtProgressBar(min = 0, max = Nt_row, style = 3, width = 50)
   
   row_results <- .lapply(seq_len(Nt_row), function(t) {
@@ -431,11 +499,11 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
       if (col >= 1L && col <= Nt_col)
         for (i in 2L:K) row_vals[[i - 1L]][col] <- W[i]
     }
-    if (n_cores == 1L) utils::setTxtProgressBar(pb_test, t)
+    if (n_cores == 1L && verbose) utils::setTxtProgressBar(pb_test, t)
     row_vals
   })
   
-  if (n_cores == 1L) close(pb_test)
+  if (n_cores == 1L && verbose) close(pb_test)
   
   for (t in seq_len(Nt_row))
     for (i in seq_len(K - 1L))
@@ -478,14 +546,13 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
   
   # ---------- Stage 2: Bootstrap critical values ----------------------------
   #
-  # Following the size-control approach in Otero & Smith (2021):
+  # Bootstrap design (size control through `sizecontrol`):
   #   - Bootstrap window width : wwid_b = sizecontrol * 6
   #   - Sub-sample length      : full_b = sizecontrol + wwid_b - 1
   #   - Residuals fitted from  : the full-sample restricted VAR under H0
   #
   # Residual rows are resampled jointly across equations (single index vector)
-  # to preserve contemporaneous cross-equation correlation — an extension
-  # beyond the original Stata code.
+  # to preserve contemporaneous cross-equation correlation.
   #
   # Parallelism: each variable j is independent, so we parallelize over j.
   
@@ -502,7 +569,7 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
     matrix(as.double(cbind(Xl[idx_fit, ], tau_fit)),
            nrow = length(idx_fit))
   }
-  ok_fit <- complete.cases(Xf_fit, data[idx_fit, ])
+  ok_fit <- stats::complete.cases(Xf_fit, data[idx_fit, ])
   Xf_ok  <- Xf_fit[ok_fit, ]
   Y_ok   <- matrix(as.double(data[idx_fit, , drop = FALSE][ok_fit, ]),
                    nrow = sum(ok_fit), ncol = K)
@@ -518,7 +585,7 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
   
   bsmat <- matrix(NA_real_, bootrepl, 3L * (K - 1L))
   
-  cat("\nStage 2/2 — Bootstrap critical values\n")
+  if (verbose) message("Stage 2/2: bootstrap critical values")
   
   boot_results <- .lapply(2L:K, function(j) {
     
@@ -534,9 +601,10 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
     }
     xb_sub <- xb_r[seq_len(n_use), , drop = FALSE]
     
-    cat(sprintf("  H0: %s does not Granger-cause %s  [%d replications]\n",
-                nms[j], nms[1L], bootrepl))
-    if (n_cores == 1L)
+    if (verbose)
+      message(sprintf("  H0: %s does not Granger-cause %s  [%d replications]",
+                      nms[j], nms[1L], bootrepl))
+    if (n_cores == 1L && verbose)
       pb_boot <- utils::txtProgressBar(min = 0, max = bootrepl,
                                        style = 3, width = 50)
     
@@ -544,6 +612,7 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
     
     for (b in seq_len(bootrepl)) {
       # Joint row resample preserves contemporaneous cross-equation correlation
+      set.seed(boot_seeds[b, j - 1L])
       ridx  <- sample.int(n_ok, n_use, replace = TRUE)
       bdata <- xb_sub + e_r[ridx, , drop = FALSE]
       
@@ -562,7 +631,7 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
           
           Yb   <- bdata[idx_b, , drop = FALSE]
           Xfb  <- .buildX(Xl_b, Zl_b, idx_b)
-          ok_b <- complete.cases(Yb, Xfb)
+          ok_b <- stats::complete.cases(Yb, Xfb)
           nb   <- sum(ok_b)
           if (nb <= ncol(Xfb)) next
           
@@ -610,10 +679,10 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
       })
       res_j[b, 3L] <- max(re_b, na.rm = TRUE)
       
-      if (n_cores == 1L) utils::setTxtProgressBar(pb_boot, b)
+      if (n_cores == 1L && verbose) utils::setTxtProgressBar(pb_boot, b)
     }
     
-    if (n_cores == 1L) close(pb_boot)
+    if (n_cores == 1L && verbose) close(pb_boot)
     res_j
   })
   
@@ -634,40 +703,78 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
       fc       <- (j - 2L) * 3L + 1L
       cols     <- fc:(fc + 2L)
       m[j - 1L, ] <- apply(bsmat[, cols, drop = FALSE], 2L,
-                           quantile, probs = q, na.rm = TRUE)
+                           stats::quantile, probs = q, na.rm = TRUE)
     }
     m
   }
   
   cv90 <- .cv(0.90); cv95 <- .cv(0.95); cv99 <- .cv(0.99)
   
-  # ---------- Print output --------------------------------------------------
-  
-  la <- if (d > 0L) "LA-" else ""
-  tr <- if (trend) " with trend" else ""
-  cat(sprintf("\nTime-varying %sVAR Granger causality test%s\n", la, tr))
-  cat(sprintf("H0: %s is NOT Granger-caused\n\n", nms[1L]))
-  cat("Test statistics:\n"); print(round(gcres, 4L))
-  for (pct in c("90", "95", "99")) {
-    cv_obj <- get(paste0("cv", pct))
-    cat(sprintf("\n%sth percentile critical values [%d bootstrap replications]:\n",
-                pct, bootrepl))
-    print(round(cv_obj, 4L))
-  }
-  
   attr(gcres, "depname") <- nms[1L]
   
-  invisible(list(
+  if (anyNA(cv95))
+    warning("Some bootstrap critical values could not be computed (NA). ",
+            "Increase 'sizecontrol' or the sample size.", call. = FALSE)
+  
+  structure(list(
     stats       = gcres,
     cv90        = cv90,  cv95 = cv95,  cv99 = cv99,
     mats        = mats,
     p           = p,     d    = d,     window = wwid,
     boot        = bootrepl,            sizecontrol = sc,
-    lag_start   = lag_start
-  ))
+    lag_start   = lag_start,
+    trend       = trend, robust = robust, hc_type = hc_type
+  ), class = "tvgc")
 }
-
-
+# =============================================================================
+#' Print a Time-Varying Granger Causality Result
+#'
+#' @param x An object of class \code{"tvgc"} returned by \code{\link{tvgc}}.
+#' @param digits Number of decimal places shown.
+#' @param ... Ignored.
+#' @return \code{x}, invisibly.
+#' @export
+# =============================================================================
+print.tvgc <- function(x, digits = 4L, ...) {
+  la <- if (x$d > 0L) "LA-" else ""
+  tr <- if (isTRUE(x$trend)) " with trend" else ""
+  cat(sprintf("\nTime-varying %sVAR Granger causality test%s\n", la, tr))
+  cat(sprintf("H0: %s is NOT Granger-caused\n\n", attr(x$stats, "depname")))
+  cat("Test statistics:\n")
+  st <- x$stats; attr(st, "depname") <- NULL
+  print(round(st, digits))
+  for (pct in c("90", "95", "99")) {
+    cat(sprintf("\n%sth percentile critical values [%d bootstrap replications]:\n",
+                pct, x$boot))
+    print(round(x[[paste0("cv", pct)]], digits))
+  }
+  invisible(x)
+}
+# =============================================================================
+#' Summarise a Time-Varying Granger Causality Result
+#'
+#' @param object An object of class \code{"tvgc"} returned by \code{\link{tvgc}}.
+#' @param ... Ignored.
+#' @return A data frame with one row per tested variable and window scheme:
+#'   the maximum Wald statistic, the three bootstrap critical values and the
+#'   smallest significance level (1\%, 5\% or 10\%) at which the statistic
+#'   exceeds its critical value (\code{"no"} otherwise).
+#' @export
+# =============================================================================
+summary.tvgc <- function(object, ...) {
+  st <- object$stats
+  schemes <- sub("Max_Wald_", "", colnames(st), fixed = TRUE)
+  out <- do.call(rbind, lapply(seq_len(nrow(st)), function(i) {
+    s <- unname(st[i, ])
+    c90 <- unname(object$cv90[i, ]); c95 <- unname(object$cv95[i, ]); c99 <- unname(object$cv99[i, ])
+    data.frame(variable = rownames(st)[i], scheme = schemes, statistic = s,
+               cv90 = c90, cv95 = c95, cv99 = c99,
+               reject = ifelse(s > c99, "1%", ifelse(s > c95, "5%", ifelse(s > c90, "10%", "no"))),
+               stringsAsFactors = FALSE)
+  }))
+  rownames(out) <- NULL
+  out
+}
 # =============================================================================
 #' Plot Time-Varying Granger Causality Results
 #'
@@ -701,9 +808,14 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
 #' \code{plots$lm1_RE}. Each plot is also printed to the active graphics device.
 #'
 #' @references
-#' Otero, J. & Smith, J. (2021). Testing for Granger non-causality in
-#' heterogeneous panels. \emph{Journal of Applied Econometrics}, 36(7),
-#' 858–876. \doi{10.1002/jae.2831}
+#' Shi, S., Hurn, S. & Phillips, P. C. B. (2020). Causal change detection in
+#' possibly integrated systems: revisiting the money-income relationship.
+#' \emph{Journal of Financial Econometrics}, 18(1), 158-180.
+#' \doi{10.1093/jjfinec/nbz004}
+#'
+#' Baum, C. F., Hurn, S., Lindsay, K. & Otero, J. (2022). Testing for
+#' time-varying Granger causality. \emph{The Stata Journal}, 22(2), 355-378.
+#' \doi{10.1177/1536867X221106403}
 #'
 #' @examples
 #' \dontrun{
@@ -886,7 +998,7 @@ tvgc_plot <- function(res, dates = NULL, pct = 95, vars = NULL) {
         name   = NULL,
         values = setNames("darkorange", cv_label)
       ) +
-      ggplot2::labs(title = titulo, x = "Year", y = "Wald statistic") +
+        ggplot2::labs(title = titulo, x = if (is.null(dates)) "Observation" else "Date", y = "Wald statistic") +
       ggplot2::scale_y_continuous(
         limits = c(0, upper_limit),
         breaks = seq(y_step, upper_limit, by = y_step),
@@ -904,7 +1016,7 @@ tvgc_plot <- function(res, dates = NULL, pct = 95, vars = NULL) {
                                                      linewidth = 0.2),
         panel.grid.minor     = ggplot2::element_line(color = "grey98",
                                                      linewidth = 0.1),
-        plot.title           = ggplot2::element_text(face = "bold", size = 18),
+        plot.title           = ggplot2::element_text(face = "bold", size = 13),
         legend.position      = leg_pos,
         legend.justification = leg_just,
         legend.background    = ggplot2::element_rect(fill  = "white",
