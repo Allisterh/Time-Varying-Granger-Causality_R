@@ -23,7 +23,7 @@ For each tested variable, `tvgc()` computes a Wald statistic for the joint exclu
 | Rolling | `RO` (plots: `RW`) | Fixed window of width `window` moves through the sample. |
 | Recursive evolving | `RE` | For each end point, the maximum statistic over all admissible start points. |
 
-For each scheme the maximum Wald statistic is compared with bootstrap critical values (90%, 95% and 99%). The bootstrap imposes the null on a restricted VAR, resamples residuals jointly across equations (rows), and computes the maximum Wald statistic over a sub-sample of `sizecontrol + 6 * sizecontrol − 1` regression observations, using rolling windows of `6 * sizecontrol` observations.
+For each scheme the maximum Wald statistic is compared with bootstrap critical values (90%, 95% and 99%). The bootstrap generates data recursively from a VAR(`p`) estimated under the null, resamples the residuals of each equation (see `resample`), and computes the maximum Wald statistic over a sub-sample of `sizecontrol + 6 * sizecontrol − 1` regression observations, using rolling windows of `boot_window` observations (by default `6 * sizecontrol`, as in the Stata command).
 
 `window` counts regression observations, that is, the observations that remain after the first `p + d`, which serve only as lags. With `T` observations, the first-stage matrix of Wald statistics has `Nt = T − window − p − d + 1` rows and columns.
 
@@ -31,16 +31,29 @@ For each scheme the maximum Wald statistic is compared with bootstrap critical v
 
 The critical values control the size of the test over a period of `sizecontrol` observations (for example, 12 for one year of monthly data, and 60 for five years), as in Shi, Hurn & Phillips (2020) and in the Stata command. They are not critical values for the whole sample: over a long sample, the probability that the rolling (`RO`) or recursive (`RE`) statistic exceeds the critical value at least once is larger than the nominal level, even when the null holds. A rejection by `RO` or `RE` is therefore best read as evidence of an episode of Granger causality, and the dates at which the statistic exceeds the critical value locate that episode.
 
-The bootstrap window, `6 * sizecontrol`, equals `window` only when `window = 6 * sizecontrol`.
+The bootstrap window, `boot_window` (by default `6 * sizecontrol`), equals `window` only when you set them equal.
+
+### Controlling the size over the whole sample
+
+To obtain critical values for which the probability of at least one false rejection over the whole sample is close to the nominal level, set the bootstrap window equal to the test window and let `sizecontrol` cover every window:
+
+```r
+T  <- nrow(data); p <- 1; d <- 0; w <- 23
+res <- tvgc(data, p = p, d = d, window = w,
+            boot_window = w, sizecontrol = T - 2 * (p + d) - w + 1)
+```
+
+With this setting the bootstrap sample has the same length as the data. It follows the design of the simulations in Shi, Phillips & Hurn (2018), and is computed with a fast algorithm when `robust = FALSE`; a bootstrap of 199 replications for `T = 100` takes about half a second on one core.
 
 ## Differences from the Stata command
 
 From a reading of the source code of the Stata command (not from running it), these are the differences that can move results:
 
 - `window` in Stata includes the `p + d` initial observations; `window = w` in `tvgc()` corresponds to `window(w + p + d)` in Stata.
-- Stata resamples the residuals of each equation with independent indices; `tvgc()` resamples whole rows.
+- Stata builds the bootstrap data as fitted values plus resampled residuals, without recursion, using a restricted SUR with `p` lags; `tvgc()` generates the data recursively from a null VAR(`p`) estimated equation by equation, as the original paper describes.
+- Both resample the residuals of each equation with independent indices by default; `resample = "joint"` in `tvgc()` resamples whole rows instead.
 - Stata fixes `p = 2` and `d = 1` in the bootstrap statistics and omits the trend from the bootstrap; `tvgc()` uses the values requested.
-- Stata's `robust` option is equivalent to `hc_type = "HC0"`; the default here is `"HC3"`.
+- With `robust = TRUE` the default `hc_type = "HC0"` is the sandwich estimator of Shi, Phillips & Hurn (2018) and of Stata's `robust` option, with no degrees-of-freedom correction. Here the same robust statistic is also computed in every bootstrap replication; the original paper describes the bootstrap for the homoskedastic statistic and does not say which statistic is resampled in the robust case, and the Stata command, as coded, uses the non-robust statistic for its bootstrap critical values.
 - Bootstrap critical values differ numerically because the random number generators differ.
 
 ## Installation
@@ -100,10 +113,12 @@ plots$lm1_RE      # recursive evolving window for lm1
 | `window` | `floor(0.2 * nrow(data))` | Minimum window width in regression observations. Must exceed the number of regressors per equation, `K * (p + d) + 1 + trend`. |
 | `boot` | `199` | Bootstrap replications. Values below 20 are raised to 20 with a warning. Use 499 or more for reporting. |
 | `seed` | `123` | Integer seed, or `NULL` to use the current random number generator state. |
-| `sizecontrol` | `12` | Period, in observations, over which the critical values control the size of the test; the bootstrap window width is `6 * sizecontrol`. Must satisfy `7 * sizecontrol <= T − 2 * (p + d) + 1` and be at least `ceiling((K * (p + d) + 1 + trend + p + d) / 6)`. |
+| `sizecontrol` | `12` | Period, in observations, over which the critical values control the size of the test. With the default `boot_window`, it must satisfy `7 * sizecontrol <= T − 2 * (p + d) + 1` and be at least `ceiling((K * (p + d) + 1 + trend + p + d) / 6)`. |
 | `trend` | `FALSE` | Include a linear trend. |
+| `resample` | `"equation"` | Bootstrap residuals drawn separately for each equation (as in the original paper and in Stata), or `"joint"` to draw whole residual rows and keep the correlation between equations. |
 | `robust` | `FALSE` | Heteroskedasticity-consistent Wald statistics. |
-| `hc_type` | `"HC3"` | One of `"HC0"`, `"HC1"`, `"HC2"`, `"HC3"` (used when `robust = TRUE`). |
+| `hc_type` | `"HC0"` | One of `"HC0"`, `"HC1"`, `"HC2"`, `"HC3"` (used when `robust = TRUE`). `"HC0"` follows the original paper. |
+| `boot_window` | `NULL` | Width, in regression observations, of the bootstrap windows. `NULL` uses `6 * sizecontrol`. If given, it must exceed the number of regressors per equation and satisfy `sizecontrol + boot_window <= T − 2 * (p + d) + 1`. |
 | `cores` | `1` | Number of cores for the bootstrap (not available on Windows). |
 | `verbose` | `TRUE` | Show progress messages and bars. |
 
@@ -116,7 +131,7 @@ The model does not include exogenous regressors (`exogen`) or seasonal dummies (
 - `stats`: matrix of maximum Wald statistics (tested variables × `FE`, `RO`, `RE`).
 - `cv90`, `cv95`, `cv99`: matrices of bootstrap critical values.
 - `mats`: for each tested variable, the sequences of Wald statistics for each scheme (`FE`, `RO`, `RE`), used by `tvgc_plot()`.
-- `p`, `d`, `window`, `boot`, `sizecontrol`, `lag_start`, `trend`, `robust`, `hc_type`: the settings used.
+- `p`, `d`, `window`, `boot`, `sizecontrol`, `boot_window`, `lag_start`, `trend`, `robust`, `hc_type`, `resample`: the settings used.
 
 `print()` and `summary()` methods are available. A rejection at level α is declared when the maximum statistic exceeds the corresponding critical value.
 
@@ -135,3 +150,7 @@ Please cite the software through its DOI (see `citation.cff`) and the original m
 ## Author
 
 Javier Emmanuel Anguiano Pita — SECIHTI – Universidad de Guadalajara (CUCEA / DEEC). ORCID: [0000-0002-3902-534X](https://orcid.org/0000-0002-3902-534X)
+
+## Bootstrap design
+
+The bootstrap series are generated recursively from a VAR(`p`) estimated under the null on the whole sample (the equation of the dependent variable excludes the `p` lags of the tested variable), with the first `p` observations as initial values. The augmentation lags enter only the Wald regressions. Residuals are drawn with replacement, equation by equation by default.
