@@ -40,8 +40,9 @@
 #   2. Lag augmentation: the VAR has p + d lags and only the first p are
 #      restricted under H0 (Toda & Yamamoto 1995).
 #
-#   3. Bootstrap residuals are resampled jointly across equations (row-wise)
-#      to preserve contemporaneous cross-equation correlation.
+#   3. Bootstrap series are generated recursively from the null VAR(p), with the
+#      first p observations as initial values. Residuals are resampled
+#      equation by equation (default) or jointly across equations.
 #
 #   4. Every bootstrap replication of every tested variable has its own seed,
 #      derived from `seed`, so critical values do not depend on `cores`. The
@@ -104,10 +105,15 @@
 #' Dolado & Lütkepohl 1996) ensures validity under unknown integration order.
 #'
 #' Bootstrap critical values are computed under H0 using residual resampling
-#' on a bootstrap sub-sample whose size is controlled by \code{sizecontrol}
-#' (window width \code{sizecontrol * 6}). Residuals
-#' are resampled jointly across equations to preserve contemporaneous
-#' cross-equation correlation.
+#' on a bootstrap sub-sample of \code{sizecontrol + 6 * sizecontrol - 1}
+#' regression observations, with rolling windows of \code{6 * sizecontrol}
+#' observations. The critical value is a percentile of the maximum Wald
+#' statistic over that sub-sample, so the nominal level refers to a period of
+#' \code{sizecontrol} observations and not to the whole sample (Shi, Hurn &
+#' Phillips 2020; Baum et al. 2022). The bootstrap series are generated
+#' recursively from the null VAR(p) estimated on the whole sample, with the first
+#' \code{p} observations as initial values; residuals are resampled equation by
+#' equation (see \code{resample}).
 #'
 #' @param data
 #'   A numeric matrix or data.frame. The \strong{first column} is the dependent
@@ -125,8 +131,12 @@
 #'   Sets the number of extra lags added under the Toda–Yamamoto procedure.
 #'   Use \code{d = 0} for a stationary system (no augmentation).
 #' @param window
-#'   Initial (minimum) window width in observations (integer). Defaults to
-#'   \code{floor(0.2 * nrow(data))}. Must satisfy
+#'   Initial (minimum) window width in regression observations (integer),
+#'   that is, observations that remain after the first \code{p + d}
+#'   observations, which serve only as lags. The Stata command \code{tvgc}
+#'   counts those \code{p + d} observations inside its \code{window} option, so
+#'   \code{window = w} here corresponds to \code{window(w + p + d)} there.
+#'   Defaults to \code{floor(0.2 * nrow(data))}. Must satisfy
 #'   \code{p + d + 1 + window + sizecontrol - 1 <= nrow(data)}.
 #'   The window must also exceed the number of regressors per equation,
 #'   \code{ncol(data) * (p + d) + 1 + trend}.
@@ -148,12 +158,28 @@
 #'   compared directly. Conclusions should be stable across seeds when
 #'   \code{boot >= 499}.
 #' @param sizecontrol
-#'   Size-control parameter (integer, default \code{12}). Controls the
-#'   sub-sample length used in the bootstrap: bootstrap window width is
-#'   \code{sizecontrol * 6}; the sub-sample covers
-#'   \code{sizecontrol + sizecontrol * 6 - 1} observations. Larger values
-#'   increase bootstrap accuracy at the cost of computation time.
+#'   Size-control parameter (integer, default \code{12}), as in Shi, Hurn &
+#'   Phillips (2020) and in the Stata command of Baum et al. (2022). The
+#'   bootstrap window width is \code{sizecontrol * 6} regression observations
+#'   and the bootstrap sub-sample covers
+#'   \code{sizecontrol + sizecontrol * 6 - 1} observations. The critical values
+#'   control the size of the test over a period of \code{sizecontrol}
+#'   observations (for example, 12 for one year of monthly data); over a longer
+#'   sample the probability of at least one exceedance is larger. The bootstrap
+#'   window equals \code{window} only when \code{window = 6 * sizecontrol}.
 #'   Must satisfy \code{7 * sizecontrol <= nrow(data) - 2 * (p + d) + 1}.
+#' @param boot_window
+#'   Width of the rolling windows used in the bootstrap, in regression
+#'   observations. The default, \code{NULL}, uses \code{6 * sizecontrol}, as the
+#'   Stata command does. Set \code{boot_window = window} to use bootstrap
+#'   windows of the same width as the test windows, as in Shi, Hurn & Phillips
+#'   (2020), where the bootstrap sample has \code{boot_window + sizecontrol - 1}
+#'   observations and the critical values control the size of the test over
+#'   \code{sizecontrol} consecutive windows. To control the size over the whole
+#'   sample, set \code{boot_window = window} and \code{sizecontrol} equal to the
+#'   number of windows, \code{nrow(data) - window - p - d + 1}. Must satisfy
+#'   \code{sizecontrol + boot_window <= nrow(data) - 2 * (p + d) + 1} and exceed
+#'   the number of regressors per equation.
 #' @param trend
 #'   Logical. If \code{TRUE}, a linear time trend is included in the VAR
 #'   (default \code{FALSE}).
@@ -163,17 +189,26 @@
 #' @param hc_type
 #'   Character. HC variance estimator to use when \code{robust = TRUE}.
 #'   One of \code{"HC0"}, \code{"HC1"}, \code{"HC2"}, \code{"HC3"}
-#'   (default \code{"HC3"}).
+#'   (default \code{"HC0"}). The default is the sandwich estimator of Shi,
+#'   Phillips & Hurn (2018) and of the Stata command \code{tvgc, robust}:
+#'   \eqn{(X'X)^{-1}(\sum_t \hat e_t^2 x_t x_t')(X'X)^{-1}}, with residuals from
+#'   the unrestricted regression in each window and no degrees-of-freedom
+#'   correction. The same statistic is computed in every bootstrap replication,
+#'   so critical values and test statistic are comparable.
 #'   \describe{
-#'     \item{HC0}{White (1980) sandwich — no finite-sample correction.
-#'       May underestimate variance in small windows.}
+#'     \item{HC0}{White (1980) sandwich, no finite-sample correction
+#'       (default; as in the original paper and in Stata).}
 #'     \item{HC1}{HC0 scaled by \eqn{n/(n-k)}. Minimal df correction.}
 #'     \item{HC2}{Divides squared residuals by \eqn{1 - h_{ii}}
-#'       (hat-matrix diagonal). Moderate-sample correction.}
+#'       (hat-matrix diagonal).}
 #'     \item{HC3}{Divides squared residuals by \eqn{(1 - h_{ii})^2}.
-#'       Recommended for small sub-samples (rolling/recursive windows);
-#'       closest to the standard used in the VAR bootstrap literature.}
+#'       More conservative in small windows; not part of the original method.}
 #'   }
+#' @param resample
+#'   \code{"equation"} (default) draws the residuals of each equation
+#'   separately with replacement, as in Shi, Hurn & Phillips (2020) and in the
+#'   Stata command. \code{"joint"} draws whole residual rows, which keeps the
+#'   contemporaneous correlation between equations.
 #' @param cores
 #'   Number of parallel workers (integer, default \code{1} = sequential).
 #'   Uses \code{parallel::mclapply} (fork-based). On Windows this argument is
@@ -254,8 +289,9 @@
 #' @export
 # =============================================================================
 tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
-                 sizecontrol = 12, trend = FALSE, robust = FALSE, hc_type = "HC3",
-                 cores = 1L, verbose = TRUE) {
+                 sizecontrol = 12, trend = FALSE, robust = FALSE, hc_type = "HC0",
+                 cores = 1L, verbose = TRUE, boot_window = NULL,
+                 resample = c("equation", "joint")) {
   
   # ---------- input validation ----------------------------------------------
   .is_count <- function(x, min = 1L)
@@ -295,6 +331,7 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
   if (!is.character(hc_type) || length(hc_type) != 1L)
     stop("'hc_type' must be one of \"HC0\", \"HC1\", \"HC2\", \"HC3\".", call. = FALSE)
   hc_type <- match.arg(toupper(hc_type), c("HC0", "HC1", "HC2", "HC3"))
+  resample <- match.arg(resample)
   p <- as.integer(p); d <- as.integer(d)
   
   wwid <- if (is.null(window) || window <= 0) as.integer(floor(0.2 * Tobs)) else as.integer(window)
@@ -310,12 +347,25 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
   if (wwid <= n_par)
     stop(sprintf("'window' (%d) must exceed the number of regressors per equation (%d).",
                  wwid, n_par), call. = FALSE)
-  max_sc <- (Tobs - 2L * (p + d) + 1L) %/% 7L
+  bw_default <- is.null(boot_window)
+  if (!bw_default && !.is_count(boot_window, 1L))
+    stop("'boot_window' must be NULL or a positive integer.", call. = FALSE)
+  wwid_b <- if (bw_default) sc * 6L else as.integer(boot_window)
+  if (!bw_default) {
+    if (wwid_b <= n_par)
+      stop(sprintf("'boot_window' (%d) must exceed the number of regressors per equation (%d).",
+                   wwid_b, n_par), call. = FALSE)
+    if (sc + wwid_b > Tobs - 2L * (p + d) + 1L)
+      stop(sprintf(paste("'sizecontrol' + 'boot_window' (%d) is too large for %d observations:",
+                         "it must not exceed nrow(data) - 2 * (p + d) + 1 = %d."),
+                   sc + wwid_b, Tobs, Tobs - 2L * (p + d) + 1L), call. = FALSE)
+  }
+  max_sc <- if (bw_default) (Tobs - 2L * (p + d) + 1L) %/% 7L else sc
   if (sc > max_sc)
     stop(sprintf(paste("'sizecontrol' (%d) is too large for %d observations:",
                        "the bootstrap needs 7 * sizecontrol <= nrow(data) - 2 * (p + d) + 1,",
                        "so the maximum is %d."), sc, Tobs, max_sc), call. = FALSE)
-  min_sc <- ceiling((n_par + lag_start) / 6)
+  min_sc <- if (bw_default) ceiling((n_par + lag_start) / 6) else 1L
   if (sc < min_sc)
     stop(sprintf(paste("'sizecontrol' (%d) is too small: bootstrap windows would not",
                        "have more observations than regressors. Use sizecontrol >= %d."),
@@ -354,6 +404,29 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
     message("Parallel execution is not supported on Windows; running sequentially.")
   
   # ---------- helpers -------------------------------------------------------
+  
+  # .binv: batched inverse of M symmetric positive definite k x k matrices.
+  # `A` is a list of k * k vectors of length M (element [r, c] is A[[(c - 1) * k + r]]).
+  .binv <- function(A, k, M) {
+    inv <- vector("list", k * k)
+    for (i in seq_len(k)) for (j in seq_len(k))
+      inv[[(j - 1L) * k + i]] <- if (i == j) rep(1, M) else rep(0, M)
+    for (cc in seq_len(k)) {
+      piv <- A[[(cc - 1L) * k + cc]]
+      for (j in seq_len(k)) {
+        A[[(j - 1L) * k + cc]]   <- A[[(j - 1L) * k + cc]] / piv
+        inv[[(j - 1L) * k + cc]] <- inv[[(j - 1L) * k + cc]] / piv
+      }
+      for (r in seq_len(k)) if (r != cc) {
+        fr <- A[[(cc - 1L) * k + r]]
+        for (j in seq_len(k)) {
+          A[[(j - 1L) * k + r]]   <- A[[(j - 1L) * k + r]] - fr * A[[(j - 1L) * k + cc]]
+          inv[[(j - 1L) * k + r]] <- inv[[(j - 1L) * k + r]] - fr * inv[[(j - 1L) * k + cc]]
+        }
+      }
+    }
+    inv
+  }
   
   # .lags: build a lagged copy of `mat` for each lag order in `lv`.
   # Returns a matrix of dimensions nrow(mat) x (ncol(mat) * length(lv));
@@ -398,7 +471,7 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
   #
   # Returns a length-K vector; W[1] is unused, W[j] is the statistic for
   # H0: variable j does not Granger-cause variable 1.
-  .wstat <- function(Y, Xf, use_robust = FALSE, hc = "HC3") {
+  .wstat <- function(Y, Xf, use_robust = FALSE, hc = "HC0") {
     ok  <- stats::complete.cases(Y, Xf)
     Y   <- Y[ok, , drop = FALSE]
     Xf  <- Xf[ok, , drop = FALSE]
@@ -548,40 +621,34 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
   #
   # Bootstrap design (size control through `sizecontrol`):
   #   - Bootstrap window width : wwid_b = sizecontrol * 6
-  #   - Sub-sample length      : full_b = sizecontrol + wwid_b - 1
+  #   - Sub-sample length      : full_b = sizecontrol + wwid_b - 1 regression rows,
+#     preceded by p + d rows that only provide lags; window t_b starts at row
+#     lag_start + t_b - 1, as in the main stage.
   #   - Residuals fitted from  : the full-sample restricted VAR under H0
   #
-  # Residual rows are resampled jointly across equations (single index vector)
-  # to preserve contemporaneous cross-equation correlation.
+  # Residuals are resampled per equation (default) or jointly (`resample`).
   #
   # Parallelism: each variable j is independent, so we parallelize over j.
   
-  wwid_b <- sc * 6L
   full_b <- sc + wwid_b - 1L   # last valid end-point in bootstrap sub-sample
   n_use  <- full_b + p + d      # rows needed (includes pre-sample for lags)
   
-  idx_fit <- lag_start:Tobs
-  tau_fit <- if (trend) cbind(idx_fit, 1L) else matrix(1L, length(idx_fit), 1L)
-  Xf_fit  <- if (!is.null(Zl)) {
-    matrix(as.double(cbind(Xl[idx_fit, ], Zl[idx_fit, ], tau_fit)),
-           nrow = length(idx_fit))
-  } else {
-    matrix(as.double(cbind(Xl[idx_fit, ], tau_fit)),
-           nrow = length(idx_fit))
-  }
-  ok_fit <- stats::complete.cases(Xf_fit, data[idx_fit, ])
-  Xf_ok  <- Xf_fit[ok_fit, ]
-  Y_ok   <- matrix(as.double(data[idx_fit, , drop = FALSE][ok_fit, ]),
-                   nrow = sum(ok_fit), ncol = K)
-  n_ok   <- sum(ok_fit)
-  
-  if (n_ok < n_use)
-    warning(sprintf(
-      paste("Bootstrap requires %d observations but only %d complete cases",
-            "are available. Bootstrap critical values may be unreliable.",
-            "Consider reducing sizecontrol or increasing sample size."),
-      n_use, n_ok), call. = FALSE)
-  n_use <- min(n_use, n_ok)
+  # Null VAR(p) fitted on the whole sample (observations p + 1, ..., Tobs).
+  # The bootstrap series are generated recursively from it, with the first p
+  # observations of the data as initial values (Shi, Hurn & Phillips 2020,
+  # Section 4). The augmentation lags are not part of the null model: they
+  # only enter the Wald regressions.
+  rows0 <- (p + 1L):Tobs
+  Y0    <- matrix(as.double(data[rows0, , drop = FALSE]), ncol = K)
+  Xn    <- cbind(Xl[rows0, , drop = FALSE],
+                 if (trend) as.double(rows0) else NULL, 1)
+  nXn   <- ncol(Xn)
+  n_res <- length(rows0)                 # number of residual rows
+  if (any(!is.finite(Xn)) || n_res <= nXn)
+    stop("Too few observations to estimate the null VAR(p) for the bootstrap.",
+         call. = FALSE)
+  n_use <- min(n_use, Tobs)              # rows of one bootstrap sample
+  n_e   <- n_use - p                     # innovations to draw
   
   bsmat <- matrix(NA_real_, bootrepl, 3L * (K - 1L))
   
@@ -591,15 +658,19 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
     
     lag_cols_j <- j + (seq_len(p) - 1L) * K
     
-    # Fit restricted VAR under H0 per equation (equation 1 drops lag_cols_j)
-    xb_r <- e_r <- matrix(NA_real_, n_ok, K)
+    # Restricted VAR(p) under H0: equation 1 drops the p lags of variable j.
+    B   <- matrix(0, nXn, K)
+    e_r <- matrix(NA_real_, n_res, K)
     for (eq in seq_len(K)) {
-      Xeq        <- if (eq == 1L) Xf_ok[, -lag_cols_j, drop = FALSE] else Xf_ok
-      b_eq       <- drop(solve(crossprod(Xeq), crossprod(Xeq, Y_ok[, eq])))
-      xb_r[, eq] <- drop(Xeq %*% b_eq)
-      e_r[, eq]  <- Y_ok[, eq] - xb_r[, eq]
+      keep <- if (eq == 1L) setdiff(seq_len(nXn), lag_cols_j) else seq_len(nXn)
+      b_eq <- drop(solve(crossprod(Xn[, keep]), crossprod(Xn[, keep], Y0[, eq])))
+      B[keep, eq] <- b_eq
+      e_r[, eq]   <- Y0[, eq] - drop(Xn[, keep, drop = FALSE] %*% b_eq)
     }
-    xb_sub <- xb_r[seq_len(n_use), , drop = FALSE]
+    Kp  <- K * p
+    Ab  <- B[seq_len(Kp), , drop = FALSE]
+    c0  <- B[nXn, ]
+    tr0 <- if (trend) B[nXn - 1L, ] else rep(0, K)
     
     if (verbose)
       message(sprintf("  H0: %s does not Granger-cause %s  [%d replications]",
@@ -611,22 +682,72 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
     res_j <- matrix(NA_real_, bootrepl, 3L)
     
     for (b in seq_len(bootrepl)) {
-      # Joint row resample preserves contemporaneous cross-equation correlation
       set.seed(boot_seeds[b, j - 1L])
-      ridx  <- sample.int(n_ok, n_use, replace = TRUE)
-      bdata <- xb_sub + e_r[ridx, , drop = FALSE]
+      eb <- if (resample == "equation") {
+        # each equation's residuals drawn separately, as in the original paper
+        ri <- matrix(sample.int(n_res, n_e * K, replace = TRUE), n_e, K)
+        matrix(e_r[cbind(as.vector(ri), rep(seq_len(K), each = n_e))], n_e, K)
+      } else {
+        # rows drawn jointly: keeps contemporaneous cross-equation correlation
+        e_r[sample.int(n_res, n_e, replace = TRUE), , drop = FALSE]
+      }
+      bdata <- matrix(0, n_use, K)
+      bdata[seq_len(p), ] <- as.matrix(data)[seq_len(p), ]
+      for (tb in (p + 1L):n_use) {
+        xlag <- as.vector(t(bdata[(tb - 1L):(tb - p), , drop = FALSE]))
+        bdata[tb, ] <- drop(crossprod(Ab, xlag)) + c0 + tr0 * tb + eb[tb - p, ]
+      }
       
       Xl_b <- .lags(bdata, seq_len(p))
       Zl_b <- if (d > 0L) .lags(bdata, (p + 1L):(p + d)) else NULL
       
       mat_b <- matrix(NA_real_, sc, sc)
+      if (!robust) {
+        # Homoskedastic Wald statistics from cumulative cross-products: every
+        # window is a difference of cumulative sums, so no regression is refitted.
+        idx_all <- lag_start:n_use
+        Xall <- .buildX(Xl_b, Zl_b, idx_all)
+        yall <- bdata[idx_all, 1L]
+        kk   <- ncol(Xall)
+        XX   <- Xall[, rep(seq_len(kk), times = kk), drop = FALSE] *
+                Xall[, rep(seq_len(kk), each = kk), drop = FALSE]
+        cxx  <- rbind(0, apply(XX, 2L, cumsum))
+        cxy  <- rbind(0, apply(Xall * yall, 2L, cumsum))
+        cyy  <- c(0, cumsum(yall^2))
+        # All windows at once: batched Gauss-Jordan inversion of the k x k
+        # cross-product matrices (they are symmetric positive definite).
+        tb  <- rep(seq_len(sc), times = sc:1)
+        tt  <- tb + wwid_b - 2L + sequence(sc:1)
+        nbv <- tt - tb + 1L
+        Mw  <- length(tb)
+        Aw  <- lapply(seq_len(kk * kk), function(cc) cxx[tt + 1L, cc] - cxx[tb, cc])
+        iv  <- .binv(Aw, kk, Mw)
+        xtyw <- lapply(seq_len(kk), function(cc) cxy[tt + 1L, cc] - cxy[tb, cc])
+        bbw <- lapply(seq_len(kk), function(i)
+          Reduce(`+`, lapply(seq_len(kk), function(j) iv[[(j - 1L) * kk + i]] * xtyw[[j]])))
+        rssw <- (cyy[tt + 1L] - cyy[tb]) - Reduce(`+`, lapply(seq_len(kk), function(i) bbw[[i]] * xtyw[[i]]))
+        pl  <- length(lag_cols_j)
+        omw <- lapply(seq_len(pl * pl), function(cc) {
+          a <- (cc - 1L) %% pl + 1L; bcol <- (cc - 1L) %/% pl + 1L
+          (pmax(rssw, 0) / nbv) * 0.5 * (iv[[(lag_cols_j[bcol] - 1L) * kk + lag_cols_j[a]]] +
+                                          iv[[(lag_cols_j[a] - 1L) * kk + lag_cols_j[bcol]]])
+        })
+        omi <- .binv(omw, pl, Mw)
+        Wv  <- Reduce(`+`, lapply(seq_len(pl * pl), function(cc) {
+          a <- (cc - 1L) %% pl + 1L; bcol <- (cc - 1L) %/% pl + 1L
+          bbw[[lag_cols_j[a]]] * omi[[cc]] * bbw[[lag_cols_j[bcol]]]
+        }))
+        okw <- nbv > kk & is.finite(Wv)
+        mat_b[cbind(tb[okw], (tt - wwid_b + 1L)[okw])] <- Wv[okw]
+      } else {
       
       for (t_b in seq_len(sc)) {
         tt_b_start <- t_b + wwid_b - 1L
         if (tt_b_start > full_b) next
         for (tt_b in tt_b_start:full_b) {
-          idx_b <- t_b:tt_b
-          idx_b <- idx_b[idx_b >= lag_start]
+          # Window start/end shifted by p + d so that every bootstrap window
+          # has the same number of regression rows as in the main stage.
+          idx_b <- (t_b + lag_start - 1L):(tt_b + lag_start - 1L)
           if (length(idx_b) < p + 2L) next
           
           Yb   <- bdata[idx_b, , drop = FALSE]
@@ -671,6 +792,7 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
         }
       }
       
+      }
       res_j[b, 1L] <- max(mat_b[1L, ], na.rm = TRUE)   # FE
       res_j[b, 2L] <- max(diag(mat_b),  na.rm = TRUE)   # RO
       re_b <- sapply(seq_len(sc), function(col) {        # RE
@@ -721,7 +843,7 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
     cv90        = cv90,  cv95 = cv95,  cv99 = cv99,
     mats        = mats,
     p           = p,     d    = d,     window = wwid,
-    boot        = bootrepl,            sizecontrol = sc,
+    boot        = bootrepl,            sizecontrol = sc, boot_window = wwid_b, resample = resample,
     lag_start   = lag_start,
     trend       = trend, robust = robust, hc_type = hc_type
   ), class = "tvgc")
