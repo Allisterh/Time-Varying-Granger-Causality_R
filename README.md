@@ -23,9 +23,25 @@ For each tested variable, `tvgc()` computes a Wald statistic for the joint exclu
 | Rolling | `RO` (plots: `RW`) | Fixed window of width `window` moves through the sample. |
 | Recursive evolving | `RE` | For each end point, the maximum statistic over all admissible start points. |
 
-For each scheme the maximum Wald statistic is compared with bootstrap critical values (90%, 95% and 99%). The bootstrap imposes the null on a restricted VAR, resamples residuals jointly across equations (rows), and uses a sub-sample whose size is governed by `sizecontrol`.
+For each scheme the maximum Wald statistic is compared with bootstrap critical values (90%, 95% and 99%). The bootstrap imposes the null on a restricted VAR, resamples residuals jointly across equations (rows), and computes the maximum Wald statistic over a sub-sample of `sizecontrol + 6 * sizecontrol − 1` regression observations, using rolling windows of `6 * sizecontrol` observations.
 
-With `T` observations, the first-stage matrix of Wald statistics has `Nt = T − window − p − d + 1` rows and columns.
+`window` counts regression observations, that is, the observations that remain after the first `p + d`, which serve only as lags. With `T` observations, the first-stage matrix of Wald statistics has `Nt = T − window − p − d + 1` rows and columns.
+
+## Interpreting the critical values
+
+The critical values control the size of the test over a period of `sizecontrol` observations (for example, 12 for one year of monthly data, and 60 for five years), as in Shi, Hurn & Phillips (2020) and in the Stata command. They are not critical values for the whole sample: over a long sample, the probability that the rolling (`RO`) or recursive (`RE`) statistic exceeds the critical value at least once is larger than the nominal level, even when the null holds. A rejection by `RO` or `RE` is therefore best read as evidence of an episode of Granger causality, and the dates at which the statistic exceeds the critical value locate that episode.
+
+The bootstrap window, `6 * sizecontrol`, equals `window` only when `window = 6 * sizecontrol`.
+
+## Differences from the Stata command
+
+From a reading of the source code of the Stata command (not from running it), these are the differences that can move results:
+
+- `window` in Stata includes the `p + d` initial observations; `window = w` in `tvgc()` corresponds to `window(w + p + d)` in Stata.
+- Stata resamples the residuals of each equation with independent indices; `tvgc()` resamples whole rows.
+- Stata fixes `p = 2` and `d = 1` in the bootstrap statistics and omits the trend from the bootstrap; `tvgc()` uses the values requested.
+- Stata's `robust` option is equivalent to `hc_type = "HC0"`; the default here is `"HC3"`.
+- Bootstrap critical values differ numerically because the random number generators differ.
 
 ## Installation
 
@@ -81,10 +97,10 @@ plots$lm1_RE      # recursive evolving window for lm1
 | `data` | | Numeric matrix or data frame (see above). |
 | `p` | `2` | VAR lag order; only these lags are tested. |
 | `d` | `1` | Maximum order of integration (extra unrestricted lags). `d = 0` for stationary systems. |
-| `window` | `floor(0.2 * nrow(data))` | Minimum window width. Must exceed the number of regressors per equation, `K * (p + d) + 1 + trend`. |
+| `window` | `floor(0.2 * nrow(data))` | Minimum window width in regression observations. Must exceed the number of regressors per equation, `K * (p + d) + 1 + trend`. |
 | `boot` | `199` | Bootstrap replications. Values below 20 are raised to 20 with a warning. Use 499 or more for reporting. |
 | `seed` | `123` | Integer seed, or `NULL` to use the current random number generator state. |
-| `sizecontrol` | `12` | Controls the bootstrap sub-sample (window width `6 * sizecontrol`). Must satisfy `7 * sizecontrol <= T − 2 * (p + d) + 1` and be at least `ceiling((K * (p + d) + 1 + trend + p + d) / 6)`. |
+| `sizecontrol` | `12` | Period, in observations, over which the critical values control the size of the test; the bootstrap window width is `6 * sizecontrol`. Must satisfy `7 * sizecontrol <= T − 2 * (p + d) + 1` and be at least `ceiling((K * (p + d) + 1 + trend + p + d) / 6)`. |
 | `trend` | `FALSE` | Include a linear trend. |
 | `robust` | `FALSE` | Heteroskedasticity-consistent Wald statistics. |
 | `hc_type` | `"HC3"` | One of `"HC0"`, `"HC1"`, `"HC2"`, `"HC3"` (used when `robust = TRUE`). |
