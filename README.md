@@ -4,7 +4,7 @@
 
 `tvgc()` tests whether one or more variables Granger-cause a dependent variable and whether that causal relationship changes over time. It implements the time-varying Granger causality test of Shi, Hurn & Phillips (2020) with a lag-augmented VAR (Toda & Yamamoto, 1995; Dolado & Lütkepohl, 1996), so it is valid whether the series are stationary, integrated or cointegrated, as long as the maximum order of integration `d` is correctly specified.
 
-The function follows the structure of the Stata command `tvgc` described in Baum, Hurn, Lindsay & Otero (2022). Bootstrap critical values are generated in R, so they are not numerically identical to those of Stata or Matlab; the Wald statistics, which are deterministic, can be compared directly.
+The function follows the structure of the Stata command `tvgc` described in Baum, Hurn, Lindsay & Otero (2022). 
 
 ## References
 
