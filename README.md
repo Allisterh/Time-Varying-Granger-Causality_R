@@ -4,7 +4,7 @@
 
 `tvgc()` tests whether one or more variables Granger-cause a dependent variable and whether that causal relationship changes over time. It implements the time-varying Granger causality test of Shi, Hurn & Phillips (2020) with a lag-augmented VAR (Toda & Yamamoto, 1995; Dolado & Lütkepohl, 1996), so it is valid whether the series are stationary, integrated or cointegrated, as long as the maximum order of integration `d` is correctly specified.
 
-The function follows the structure of the Stata command `tvgc` described in Baum, Hurn, Lindsay & Otero (2022). 
+The function follows the structure of the Stata command `tvgc` described in Baum, Hurn, Lindsay & Otero (2022).
 
 ## References
 
@@ -44,6 +44,10 @@ res <- tvgc(data, p = p, d = d, window = w,
 ```
 
 With this setting the bootstrap sample has the same length as the data. It follows the design of the simulations in Shi, Phillips & Hurn (2018), and is computed with a fast algorithm when `robust = FALSE`; a bootstrap of 199 replications for `T = 100` takes about half a second on one core.
+
+## Bootstrap design
+
+The bootstrap series are generated recursively from a VAR(`p`) estimated under the null on the whole sample (the equation of the dependent variable excludes the `p` lags of the tested variable), with the first `p` observations as initial values. The augmentation lags enter only the Wald regressions. Residuals are drawn with replacement, equation by equation by default. With `robust = TRUE`, the same robust statistic is computed in every bootstrap replication.
 
 ## Installation
 
@@ -104,7 +108,7 @@ plots$lm1_RE      # recursive evolving window for lm1
 | `seed` | `123` | Integer seed, or `NULL` to use the current random number generator state. |
 | `sizecontrol` | `12` | Period, in observations, over which the critical values control the size of the test. With the default `boot_window`, it must satisfy `7 * sizecontrol <= T − 2 * (p + d) + 1` and be at least `ceiling((K * (p + d) + 1 + trend + p + d) / 6)`. |
 | `trend` | `FALSE` | Include a linear trend. |
-| `resample` | `"equation"` | Bootstrap residuals drawn separately for each equation (as in the original paper and in Stata), or `"joint"` to draw whole residual rows and keep the correlation between equations. |
+| `resample` | `"equation"` | Bootstrap residuals drawn separately for each equation (as in the original paper), or `"joint"` to draw whole residual rows and keep the correlation between equations. |
 | `robust` | `FALSE` | Heteroskedasticity-consistent Wald statistics. |
 | `hc_type` | `"HC0"` | One of `"HC0"`, `"HC1"`, `"HC2"`, `"HC3"` (used when `robust = TRUE`). `"HC0"` follows the original paper. |
 | `boot_window` | `NULL` | Width, in regression observations, of the bootstrap windows. `NULL` uses `6 * sizecontrol`. If given, it must exceed the number of regressors per equation and satisfy `sizecontrol + boot_window <= T − 2 * (p + d) + 1`. |
@@ -130,16 +134,16 @@ A separate seed is derived from `seed` for every bootstrap replication of every 
 
 ## Computation time
 
-The bootstrap is the costly part. With the money–income example (`T = 664`, `window = 72`, `sizecontrol = 60`) and `boot = 49` on one core, the run takes about a minute and a half; `boot = 499` takes roughly ten times longer, so use `cores > 1` where available.
+The bootstrap is the costly part. Computation time grows with `boot`, with the length of the sample and with the number of tested variables; `boot = 499` takes roughly ten times longer than `boot = 49`. With the money–income example (`T = 664`, `window = 72`, `sizecontrol = 60`, `boot = 49`, robust statistics) the run takes about 30 seconds on four cores. Use `cores > 1` where available.
 
 ## Citation
 
-Please cite the software through its DOI (see `citation.cff`) and the original methodological papers above.
+Please cite the software through its DOI and the original methodological papers above:
+
+> Anguiano Pita, J. E. *tvgc: Time-Varying Granger Causality Test in R* (software). Zenodo. <https://doi.org/10.5281/zenodo.20517146>
+
+Citation metadata is also available in `CITATION.cff`.
 
 ## Author
 
 Javier Emmanuel Anguiano Pita — SECIHTI – Universidad de Guadalajara (CUCEA / DEEC). ORCID: [0000-0002-3902-534X](https://orcid.org/0000-0002-3902-534X)
-
-## Bootstrap design
-
-The bootstrap series are generated recursively from a VAR(`p`) estimated under the null on the whole sample (the equation of the dependent variable excludes the `p` lags of the tested variable), with the first `p` observations as initial values. The augmentation lags enter only the Wald regressions. Residuals are drawn with replacement, equation by equation by default.
