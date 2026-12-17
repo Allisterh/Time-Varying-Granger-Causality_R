@@ -45,17 +45,6 @@ res <- tvgc(data, p = p, d = d, window = w,
 
 With this setting the bootstrap sample has the same length as the data. It follows the design of the simulations in Shi, Phillips & Hurn (2018), and is computed with a fast algorithm when `robust = FALSE`; a bootstrap of 199 replications for `T = 100` takes about half a second on one core.
 
-## Differences from the Stata command
-
-From a reading of the source code of the Stata command (not from running it), these are the differences that can move results:
-
-- `window` in Stata includes the `p + d` initial observations; `window = w` in `tvgc()` corresponds to `window(w + p + d)` in Stata.
-- Stata builds the bootstrap data as fitted values plus resampled residuals, without recursion, using a restricted SUR with `p` lags; `tvgc()` generates the data recursively from a null VAR(`p`) estimated equation by equation, as the original paper describes.
-- Both resample the residuals of each equation with independent indices by default; `resample = "joint"` in `tvgc()` resamples whole rows instead.
-- Stata fixes `p = 2` and `d = 1` in the bootstrap statistics and omits the trend from the bootstrap; `tvgc()` uses the values requested.
-- With `robust = TRUE` the default `hc_type = "HC0"` is the sandwich estimator of Shi, Phillips & Hurn (2018) and of Stata's `robust` option, with no degrees-of-freedom correction. Here the same robust statistic is also computed in every bootstrap replication; the original paper describes the bootstrap for the homoskedastic statistic and does not say which statistic is resampled in the robust case, and the Stata command, as coded, uses the non-robust statistic for its bootstrap critical values.
-- Bootstrap critical values differ numerically because the random number generators differ.
-
 ## Installation
 
 The function is a single script. Source it directly:
