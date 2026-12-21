@@ -102,7 +102,7 @@
 #' The test statistic in each window is a Wald statistic for the joint
 #' exclusion of the first \code{p} lags of each RHS variable from the equation
 #' for column 1. Lag-augmentation by \code{d} extra lags (Toda & Yamamoto 1995;
-#' Dolado & Lütkepohl 1996) ensures validity under unknown integration order.
+#' Dolado & Lutkepohl 1996) ensures validity under unknown integration order.
 #'
 #' Bootstrap critical values are computed under H0 using residual resampling
 #' on a bootstrap sub-sample of \code{sizecontrol + 6 * sizecontrol - 1}
@@ -128,7 +128,7 @@
 #'   always unrestricted.
 #' @param d
 #'   Maximum integration order of the system (integer, default \code{1}).
-#'   Sets the number of extra lags added under the Toda–Yamamoto procedure.
+#'   Sets the number of extra lags added under the Toda-Yamamoto procedure.
 #'   Use \code{d = 0} for a stationary system (no augmentation).
 #' @param window
 #'   Initial (minimum) window width in regression observations (integer),
@@ -255,11 +255,11 @@
 #'
 #' Toda, H. Y. & Yamamoto, T. (1995). Statistical inference in vector
 #' autoregressions with possibly integrated processes.
-#' \emph{Journal of Econometrics}, 66(1–2), 225–250.
+#' \emph{Journal of Econometrics}, 66(1-2), 225-250.
 #' \doi{10.1016/0304-4076(94)01616-8}
 #'
-#' Dolado, J. J. & Lütkepohl, H. (1996). Making Wald tests work for
-#' cointegrated VAR systems. \emph{Econometric Reviews}, 15(4), 369–386.
+#' Dolado, J. J. & Lutkepohl, H. (1996). Making Wald tests work for
+#' cointegrated VAR systems. \emph{Econometric Reviews}, 15(4), 369-386.
 #' \doi{10.1080/07474939608800362}
 #'
 #' @examples
@@ -586,15 +586,15 @@ tvgc <- function(data, p = 2, d = 1, window = NULL, boot = 199, seed = 123L,
   #
   # Each element of mats is now a list with three named numeric vectors of
   # length Nt, one per window scheme:
-  #   FE — forward-expanding  : row 1 of the raw matrix
-  #   RO — rolling            : diagonal of the raw matrix
-  #   RE — recursive-expanding: column-wise max over rows 1..col
+  #   FE - forward-expanding  : row 1 of the raw matrix
+  #   RO - rolling            : diagonal of the raw matrix
+  #   RE - recursive-expanding: column-wise max over rows 1..col
   #
   # Access example: res$mats$MXN$FE, res$mats$MXN$RO, res$mats$MXN$RE
   
   mats <- lapply(mats, function(m) {
     fe <- m[1L, ]      # FE: start fixed at lag_start (row 1), end grows
-    ro <- diag(m)      # RO: diagonal — end - start + 1 = wwid exactly
+    ro <- diag(m)      # RO: diagonal - end - start + 1 = wwid exactly
     re <- sapply(seq_len(Nt_col), function(col) {
       # RE: for each end-point, sup over all valid start points (rows 1..col)
       vals <- m[seq_len(min(col, Nt_row)), col]
@@ -944,7 +944,7 @@ summary.tvgc <- function(object, ...) {
 #' res   <- tvgc(data_mat, p = 2, d = 1, boot = 199, seed = 123)
 #' dates <- seq(as.Date("2000-01-03"), by = "day", length.out = nrow(data_mat))
 #'
-#' # Plot all variables — all three schemes (FE, RW, RE) are always shown
+#' # Plot all variables - all three schemes (FE, RW, RE) are always shown
 #' plots <- tvgc_plot(res, dates = dates, pct = 95)
 #'
 #' # Access individual plots by variable and scheme
@@ -1006,7 +1006,7 @@ tvgc_plot <- function(res, dates = NULL, pct = 95, vars = NULL) {
   # --- helper: build one plot -----------------------------------------------
   .one_plot <- function(wald_vec, cv_val, x_vals, titulo) {
     
-    # Keep only finite Wald values; cv is a scalar — add as separate data frame
+    # Keep only finite Wald values; cv is a scalar - add as separate data frame
     # to avoid the "rows removed" warning from NA wald values
     df_wald <- data.frame(
       Date = x_vals,
