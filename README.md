@@ -4,7 +4,7 @@
 
 `tvgc()` tests whether one or more variables Granger-cause a dependent variable and whether that causal relationship changes over time. It implements the time-varying Granger causality test of Shi, Hurn & Phillips (2020) with a lag-augmented VAR (Toda & Yamamoto, 1995; Dolado & Lütkepohl, 1996), so it is valid whether the series are stationary, integrated or cointegrated, as long as the maximum order of integration `d` is correctly specified.
 
-The function follows the structure of the Stata command `tvgc` described in Baum, Hurn, Lindsay & Otero (2022).
+The function follows the structure of the `Stata` command `tvgc` described in Baum, Hurn, Lindsay & Otero (2022).
 
 ## References
 
@@ -23,13 +23,13 @@ For each tested variable, `tvgc()` computes a Wald statistic for the joint exclu
 | Rolling | `RO` (plots: `RW`) | Fixed window of width `window` moves through the sample. |
 | Recursive evolving | `RE` | For each end point, the maximum statistic over all admissible start points. |
 
-For each scheme the maximum Wald statistic is compared with bootstrap critical values (90%, 95% and 99%). The bootstrap generates data recursively from a VAR(`p`) estimated under the null, resamples the residuals of each equation (see `resample`), and computes the maximum Wald statistic over a sub-sample of `sizecontrol + 6 * sizecontrol − 1` regression observations, using rolling windows of `boot_window` observations (by default `6 * sizecontrol`, as in the Stata command).
+For each scheme the maximum Wald statistic is compared with bootstrap critical values (90%, 95% and 99%). The bootstrap generates data recursively from a VAR(`p`) estimated under the null, resamples the residuals of each equation (see `resample`), and computes the maximum Wald statistic over a sub-sample of `sizecontrol + 6 * sizecontrol − 1` regression observations, using rolling windows of `boot_window` observations (by default `6 * sizecontrol`, as in the `Stata` command).
 
 `window` counts regression observations, that is, the observations that remain after the first `p + d`, which serve only as lags. With `T` observations, the first-stage matrix of Wald statistics has `Nt = T − window − p − d + 1` rows and columns.
 
 ## Interpreting the critical values
 
-The critical values control the size of the test over a period of `sizecontrol` observations (for example, 12 for one year of monthly data, and 60 for five years), as in Shi, Hurn & Phillips (2020) and in the Stata command. They are not critical values for the whole sample: over a long sample, the probability that the rolling (`RO`) or recursive (`RE`) statistic exceeds the critical value at least once is larger than the nominal level, even when the null holds. A rejection by `RO` or `RE` is therefore best read as evidence of an episode of Granger causality, and the dates at which the statistic exceeds the critical value locate that episode.
+The critical values control the size of the test over a period of `sizecontrol` observations (for example, 12 for one year of monthly data, and 60 for five years), as in Shi, Hurn & Phillips (2020) and in the `Stata` command. They are not critical values for the whole sample: over a long sample, the probability that the rolling (`RO`) or recursive (`RE`) statistic exceeds the critical value at least once is larger than the nominal level, even when the null holds. A rejection by `RO` or `RE` is therefore best read as evidence of an episode of Granger causality, and the dates at which the statistic exceeds the critical value locate that episode.
 
 The bootstrap window, `boot_window` (by default `6 * sizecontrol`), equals `window` only when you set them equal.
 
@@ -130,7 +130,7 @@ The model does not include exogenous regressors (`exogen`) or seasonal dummies (
 
 ## Reproducibility
 
-A separate seed is derived from `seed` for every bootstrap replication of every tested variable. The critical values are therefore exactly reproducible for a given `seed` and do not depend on `cores`. The random number generator state of the calling session is restored when the function returns. Matlab, Stata and R use different generators, so critical values will not match those of other software exactly; conclusions should be stable across seeds when `boot` is large.
+A separate seed is derived from `seed` for every bootstrap replication of every tested variable. The critical values are therefore exactly reproducible for a given `seed` and do not depend on `cores`. The random number generator state of the calling session is restored when the function returns. Matlab, `Stata` and R use different generators, so critical values will not match those of other software exactly; conclusions should be stable across seeds when `boot` is large.
 
 ## Computation time
 
@@ -141,8 +141,6 @@ The bootstrap is the costly part. Computation time grows with `boot`, with the l
 Please cite the software through its DOI and the original methodological papers above:
 
 > Anguiano Pita, J. E. *tvgc: Time-Varying Granger Causality Test in R* (software). Zenodo. <https://doi.org/10.5281/zenodo.20517146>
-
-Citation metadata is also available in `CITATION.cff`.
 
 ## Author
 
